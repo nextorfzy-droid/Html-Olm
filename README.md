@@ -10,6 +10,8 @@
 ## Cấu trúc
 - `public/index.html`: một trang, đúng 3 tab ngang: Hướng dẫn / Tự động làm bài / Lấy đáp án.
 - `public/assets/video.mp4`: video gốc, tự phát không tiếng, lặp, không có điều khiển và không nhận thao tác chạm.
+- Tab Tự động làm bài có thêm trình đọc Response JSON của `list-courseware-of-student`: dán JSON từ Rest API Inspector để xem tên bài, môn, khóa học, lớp, trạng thái và liên kết OLM. Trình đọc bỏ qua danh sách thành viên và các định danh cá nhân.
+- Có chế độ xem JSON cục bộ không cần đăng nhập vào backend; chức năng đăng nhập/backend cũ vẫn giữ nguyên và chỉ hoạt động khi được cấu hình, xác minh.
 - `public/assets/css` và `public/assets/js`: tài nguyên giao diện.
 - `netlify/functions`: các hàm backend hiện có.
 - `netlify.toml`: định tuyến Netlify.
