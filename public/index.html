@@ -35,7 +35,8 @@
    <label for="gateUsername">Tên đăng nhập OLM</label><input name="username" id="gateUsername" autocomplete="username" required placeholder="Tên đăng nhập">
    <label for="gatePassword">Mật khẩu</label><input name="password" id="gatePassword" type="password" autocomplete="current-password" required placeholder="Mật khẩu">
    <button class="button primary" type="submit" id="gateSubmit">Đăng nhập <span>→</span></button>
-   <p class="auth-message" id="authMessage" role="status" aria-live="polite">Máy chủ chưa được cấu hình. Giao diện có thể xem ở chế độ demo.</p>
+   <p class="auth-message" id="authMessage" role="status" aria-live="polite">Đăng nhập OLM chỉ bật khi backend đã được xác minh. Bạn vẫn có thể vào chế độ nhập Response JSON để xem danh sách bài học.</p>
+   <button class="button" type="button" id="localModeBtn" style="width:100%;margin-top:10px">Vào chế độ xem JSON <span>↗</span></button>
   </form>
   <div class="gate-foot">AUTO OLM · LEARN WITH CLARITY</div>
  </div>
@@ -67,7 +68,14 @@
  <section class="tab-panel" id="panel-auto" role="tabpanel" aria-labelledby="tab-auto" hidden>
   <div class="section-head"><div><h2>Tự động làm bài</h2><p>Quản lý danh sách bài và mở bài trên OLM để tự thực hiện.</p></div><span class="status-pill">02 / EXERCISES</span></div>
   <div class="panel-card">
-   <p class="muted">Tải danh sách chỉ hoạt động khi backend tương thích được cấu hình. Công cụ không tự điền đáp án hoặc tự nộp bài thay bạn.</p>
+   <p class="muted">Có thể nhập Response JSON lấy từ Rest API Inspector. Công cụ chỉ đọc dữ liệu bài học và bỏ qua thông tin cá nhân của học sinh/giáo viên. Không tự điền hoặc nộp bài.</p>
+   <label for="responseJson" class="muted" style="display:block;margin:12px 0 7px">Dán Response JSON của list-courseware-of-student</label>
+   <textarea id="responseJson" rows="7" spellcheck="false" style="width:100%;resize:vertical;background:#101512;border:1px solid #3a453d;color:#eee;border-radius:12px;padding:13px;font:12px/1.6 ui-monospace,monospace" placeholder="Dán toàn bộ JSON Response bắt đầu bằng { ... }"></textarea>
+   <div class="field"><button class="btn primary" id="importResponseBtn" type="button">Đọc Response JSON</button><button class="btn" id="clearResponseBtn" type="button">Xóa JSON</button></div>
+   <p id="jsonImportStatus" class="result" role="status" aria-live="polite"></p>
+   <div id="coursewareList" aria-live="polite"></div>
+   <div class="divider" style="height:1px;background:#303a32;margin:18px 0"></div>
+   <p class="muted">Tùy chọn: tải từ backend Netlify nếu sau này đã cấu hình và xác minh endpoint đăng nhập OLM tương thích.</p>
    <div class="field"><input id="accountId" inputmode="numeric" maxlength="64" placeholder="Account ID (nếu API yêu cầu)"><button class="btn primary" id="loadBtn">Tải danh sách bài</button></div>
    <div id="taskList" aria-live="polite"></div><pre id="taskStatus" class="result" role="status"></pre>
   </div>
@@ -83,6 +91,7 @@
  </section>
  <footer><span>AUTO OLM · FREE STUDY SPACE</span><span>Không thu phí · Không nạp tiền</span></footer>
 </main>
+<script>document.addEventListener('DOMContentLoaded',()=>{const b=document.getElementById('localModeBtn');if(b)b.addEventListener('click',()=>{document.body.classList.remove('auth-locked');document.getElementById('authGate')?.setAttribute('aria-hidden','true');});});</script>
 <script src="assets/js/login.js" defer></script>
 <script src="assets/js/app.js" defer></script>
 <script>
@@ -95,6 +104,35 @@
  $('loadBtn').addEventListener('click',async()=>{const id=$('accountId').value.trim();if(!id){$('taskStatus').textContent='Nhập Account ID trước.';return;}const b=$('loadBtn');b.disabled=true;b.textContent='Đang tải…';$('taskStatus').textContent='Đang kết nối backend…';try{const r=await fetch('/panel/exercises',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json'},body:JSON.stringify({account_id:id})});const d=await r.json().catch(()=>({}));if(!r.ok||d.success===false||d.ok===false)throw Error(d.error||d.message||`API chưa sẵn sàng (HTTP ${r.status}).`);const arr=d.exercises||d.data?.exercises||[];const list=$('taskList');list.replaceChildren();arr.forEach((e,i)=>{const row=document.createElement('div');row.className='exercise';row.textContent=(typeof e==='string'?e:(e.title||e.name||e.url||`Bài ${i+1}`))+(e?.expired?' · Hết hạn':'');list.append(row);});$('taskStatus').textContent=`Đã tải ${arr.length} bài tập.`;}catch(e){$('taskStatus').textContent=e.message;}finally{b.disabled=false;b.textContent='Tải danh sách bài';}});
  $('copyBtn').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('question').value);$('studyStatus').textContent='Đã sao chép nội dung.';}catch{$('studyStatus').textContent='Không thể sao chép tự động trên trình duyệt này.';}});
  $('clearBtn').addEventListener('click',()=>{$('question').value='';$('studyStatus').textContent='Đã xóa nội dung.';});
+
+ const importBtn=$('importResponseBtn'), clearJsonBtn=$('clearResponseBtn');
+ const safeText=(v)=>typeof v==='string'||typeof v==='number'?String(v):'';
+ function renderCourseware(data){
+   const host=$('coursewareList');host.replaceChildren();
+   let rows=Array.isArray(data)?data:(Array.isArray(data?.list)?data.list:null);
+   if(!rows){
+     if(data&&typeof data==='object'&&Array.isArray(data?.data?.list))rows=data.data.list;
+     else if(data&&typeof data==='object'&&Array.isArray(data?.classes))rows=data.classes;
+   }
+   if(!rows)throw new Error('Không tìm thấy mảng list trong Response. Hãy dùng Response của list-courseware-of-student.');
+   if(!rows.length){$('jsonImportStatus').textContent='Response hợp lệ nhưng danh sách đang trống.';return;}
+   rows.forEach((item,index)=>{
+     if(!item||typeof item!=='object')return;
+     const card=document.createElement('article');card.className='exercise';card.style.cssText='display:block;padding:13px;margin-top:9px;border:1px solid #354238;border-radius:12px;background:#121915';
+     const title=document.createElement('b');title.textContent=safeText(item.title||item.name||`Mục ${index+1}`);card.append(title);
+     const meta=document.createElement('p');meta.className='muted';meta.style.cssText='margin:7px 0 0;font-size:11px;line-height:1.7';
+     const subject=safeText(item.subject?.title),course=safeText(item.course?.name),group=safeText(item.group?.group_name),state=item.isDone===true?'Đã hoàn thành':item.isDone===false?'Chưa hoàn thành':'';
+     meta.textContent=[subject,course,group,state].filter(Boolean).join(' · ')||'Không có thông tin mô tả';card.append(meta);
+     const url=typeof item._url==='string'?item._url:(typeof item.url==='string'?item.url:'');
+     if(url){try{const u=new URL(url);if(u.protocol==='https:'&&u.hostname==='olm.vn'){const a=document.createElement('a');a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Mở bài trên OLM ↗';a.style.cssText='display:inline-block;margin-top:9px;color:#9ad7b0;font-size:12px';card.append(a);}}catch{}}
+     host.append(card);
+   });
+   const total=data?.pagi_info?.total;const shown=host.children.length;
+   $('jsonImportStatus').textContent=`Đã đọc ${shown} mục${Number.isFinite(total)?` · Tổng ${total} mục theo API`:''}. Thông tin tài khoản và danh sách thành viên không được hiển thị.`;
+ }
+ importBtn?.addEventListener('click',()=>{try{const raw=$('responseJson').value.trim();if(!raw)throw new Error('Hãy dán Response JSON trước.');const parsed=JSON.parse(raw);renderCourseware(parsed);}catch(e){$('jsonImportStatus').textContent='Không đọc được JSON: '+e.message;}});
+ clearJsonBtn?.addEventListener('click',()=>{$('responseJson').value='';$('coursewareList').replaceChildren();$('jsonImportStatus').textContent='Đã xóa dữ liệu JSON khỏi trang.';});
+
  const v=$('mainVideo');if(v){v.muted=true;v.defaultMuted=true;v.controls=false;v.addEventListener('contextmenu',e=>e.preventDefault());v.addEventListener('click',e=>e.preventDefault());v.play().catch(()=>{});}
 })();
 </script>
