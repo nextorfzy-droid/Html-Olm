@@ -1,15 +1,24 @@
 import { getSession, setSessionCookie, json } from './_shared.mjs';
-const configuredBase = (process.env.OLM_PANEL_BASE_URL || '').trim();
-if (configuredBase) {
-  const parsed = new URL(configuredBase);
-  if (parsed.protocol !== 'https:') throw new Error('OLM_PANEL_BASE_URL must use HTTPS.');
+// OLM_LOGIN_URL accepts the official login URL (for example https://olm.vn/login).
+// OLM_PANEL_BASE_URL remains supported for older deployments.
+const configuredUrl = (process.env.OLM_LOGIN_URL || process.env.OLM_PANEL_BASE_URL || 'https://olm.vn').trim();
+
+function normalizeBase(value) {
+  const parsed = new URL(value);
+  if (parsed.protocol !== 'https:') throw new Error('OLM_LOGIN_URL must use HTTPS.');
   if (parsed.hostname !== 'olm.vn' && !parsed.hostname.endsWith('.olm.vn')) {
-    throw new Error('Only the official olm.vn domain is accepted by this default adapter. Use a separately reviewed integration for other hosts.');
+    throw new Error('Chỉ chấp nhận tên miền OLM chính thức (olm.vn).');
   }
+  if (parsed.search || parsed.hash) throw new Error('OLM_LOGIN_URL không được chứa query hoặc fragment.');
+  if (parsed.pathname !== '/' && parsed.pathname !== '/login') {
+    throw new Error('OLM_LOGIN_URL phải là URL gốc OLM hoặc đường dẫn /login.');
+  }
+  return parsed.origin;
 }
-export const BASE = configuredBase.replace(/\/$/, '');
+
+export const BASE = normalizeBase(configuredUrl);
 function ensureConfigured() {
-  if (!BASE) throw new Error('Chưa cấu hình OLM_PANEL_BASE_URL. Hãy xác minh API chính thức trước khi đăng nhập.');
+  if (!BASE) throw new Error('Không xác định được máy chủ OLM chính thức.');
 }
 function cookiesFrom(headers) {
   if (typeof headers.getSetCookie === 'function') return headers.getSetCookie();
@@ -27,7 +36,8 @@ function merge(old = {}, lines = []) {
 }
 export const cookieHeader = cookies => Object.entries(cookies || {}).map(([k, v]) => `${k}=${v}`).join('; ');
 export async function upstream(path, { method = 'GET', cookies = {}, body, headers = {} } = {}) {
-  ensureConfigured();\n  const h = new Headers(headers);
+  ensureConfigured();
+  const h = new Headers(headers);
   const cookie = cookieHeader(cookies);
   if (cookie) h.set('cookie', cookie);
   const response = await fetch(BASE + path, { method, headers: h, body, redirect: 'manual' });
